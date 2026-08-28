@@ -1,0 +1,4 @@
+# 本地可改，但建议提交 config.js（anon key 本就可公开）
+# 若不想把 editPin 提交到仓库，可忽略 config.js 并只部署时手工放
+.DS_Store
+Thumbs.db

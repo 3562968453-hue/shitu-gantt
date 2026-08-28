@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>师徒沟通甘特图 · 多人协作</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./config.js"></script>
+  <style>
+    :root {
+      --forest: #183c36;
+      --sponge: #f5d547;
+      --ink: #17263c;
+      --muted: #47617d;
+      --paper: #fffdf5;
+      --zoom: 1;
+      --big-eye: 1;
+      --row-h: 64px;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+      color: var(--ink);
+      background: linear-gradient(180deg, #1f4f47 0%, #2f7669 41%, #f0d98a 41.2%, #f6e6a8 100%);
+      background-attachment: fixed;
+      padding: 20px 12px 40px;
+    }
+    .page-zoom {
+      transform: scale(calc(var(--zoom) * var(--big-eye)));
+      transform-origin: top center;
+      width: calc(100% / calc(var(--zoom) * var(--big-eye)));
+      margin: 0 auto;
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; }
+    .hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .mark {
+      width: 44px; height: 44px; display: grid; place-items: center;
+      border: 3px solid var(--sponge); border-radius: 50%;
+      background: var(--forest); color: var(--sponge); font-weight: 800; font-size: 12px;
+    }
+    h1 { margin: 0; color: #fff; font-size: clamp(20px, 3vw, 30px); font-weight: 900; text-shadow: 0 2px 0 rgba(0,0,0,.18); }
+    .subtitle { margin: 2px 0 0; color: #e8faf3; font-size: 12px; font-weight: 700; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+    .chip {
+      border: 1px solid rgba(255,255,255,.45); border-radius: 999px;
+      background: rgba(24,60,54,.4); color: #e8faf3;
+      padding: 5px 10px; font-size: 11px; font-weight: 800;
+    }
+    .chip.ok { background: #edf9f0; color: #1f5c3a; border-color: #1f5c3a; }
+    .chip.warn { background: #fff3cd; color: #6b5200; border-color: #6b5200; }
+    .btn {
+      border: 2px solid var(--ink); border-radius: 999px; cursor: pointer;
+      font: 800 12px inherit; padding: 5px 10px;
+      box-shadow: 2px 2px 0 rgba(23,38,60,.14);
+      background: rgba(255,255,255,.12); color: #fff;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn.primary { background: var(--forest); color: #fff; }
+    .btn.secondary { background: #fff; color: var(--ink); }
+    .btn.active { background: var(--sponge); color: var(--ink); }
+    .btn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+    .zoom-group { display: inline-flex; align-items: center; gap: 4px; }
+    .zoom-val { min-width: 40px; text-align: center; font-weight: 800; color: #e8faf3; font-size: 12px; }
+    .panel {
+      margin-bottom: 14px; padding: 14px;
+      border: 3px solid var(--ink); border-radius: 18px;
+      background: rgba(255,253,245,.96); box-shadow: 6px 6px 0 rgba(23,38,60,.14);
+    }
+    .panel h2 { margin: 0 0 4px; font-size: 17px; }
+    .note { margin: 0 0 10px; color: var(--muted); font-size: 12px; line-height: 1.55; }
+    .scroller { overflow-x: auto; border-radius: 12px; }
+    .board { min-width: 900px; border: 3px solid var(--ink); border-radius: 12px; overflow: hidden; background: var(--paper); position: relative; }
+    .head, .row { display: grid; grid-template-columns: 340px 1fr; }
+    .head { min-height: 48px; border-bottom: 3px solid var(--ink); background: linear-gradient(90deg, #ffe014, #ffbf00); font-weight: 900; font-size: 12px; }
+    .head > div, .lab { padding: 8px 10px; border-right: 3px solid var(--ink); }
+    .lab {
+      display: flex; flex-direction: column; justify-content: center; gap: 4px;
+      min-height: var(--row-h); padding-top: 6px; padding-bottom: 6px;
+    }
+    .lab.expanded { min-height: 120px; }
+    .top-line { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; width: 100%; }
+    .meta { min-width: 0; flex: 1; }
+    .meta strong { display: block; font-size: 12px; line-height: 1.3; }
+    .meta .line2 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
+    .meta small { color: var(--muted); font-size: 10px; font-weight: 700; }
+    .hint { font-size: 10px; font-weight: 800; }
+    .hint.ok { color: #2f7952; }
+    .hint.main { color: #bd4f23; }
+    .hint.pending { color: var(--muted); }
+    .tag {
+      display: inline-flex; align-items: center;
+      border: 1.5px solid currentColor; border-radius: 999px;
+      padding: 1px 6px; font-size: 10px; font-weight: 800; font-style: normal;
+    }
+    .tag-done { color: #2f7952; }
+    .tag-doing { color: #146899; }
+    .tag-main { color: #bd4f23; }
+    .tag-pending { color: #725c00; }
+    .tag-confirm { color: #26784a; }
+    .edit-hint {
+      flex: 0 0 auto; border: 1px solid rgba(23,38,60,.35); border-radius: 99px;
+      padding: 2px 6px; color: var(--muted); font-size: 10px; font-weight: 800;
+      background: transparent; cursor: pointer;
+    }
+    .suggest-row { display: flex; align-items: center; gap: 6px; width: 100%; }
+    .suggest-preview {
+      flex: 1; min-width: 0; border: 1px dashed rgba(23,38,60,.28); border-radius: 6px;
+      background: rgba(255,255,255,.7); padding: 3px 6px; color: var(--muted);
+      font-size: 10px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      cursor: pointer; text-align: left;
+    }
+    .suggest-preview.has { color: var(--ink); border-style: solid; }
+    .suggest-box { display: none; width: 100%; }
+    .lab.expanded .suggest-box { display: block; }
+    .lab.expanded .suggest-preview { display: none; }
+    .suggest-input {
+      width: 100%; min-height: 52px; resize: vertical;
+      border: 1.5px solid rgba(23,38,60,.45); border-radius: 7px;
+      background: #fff; padding: 5px 6px; color: var(--ink); font: 700 11px/1.4 inherit;
+    }
+    .timeline { display: flex; flex-direction: column; }
+    .year { display: grid; place-items: center; flex: 1; border-bottom: 2px solid var(--ink); font-size: 12px; }
+    .months { display: grid; grid-template-columns: repeat(3, 1fr); height: 24px; font-size: 11px; }
+    .months span { display: grid; place-items: center; border-left: 1px dashed rgba(23,38,60,.3); }
+    .months span:first-child { border-left: 0; }
+    .row { min-height: var(--row-h); border-top: 1px solid rgba(23,38,60,.12); }
+    .row:nth-child(odd) { background: rgba(47,118,105,.07); }
+    .track {
+      position: relative; min-height: var(--row-h); overflow: hidden;
+      background-image:
+        linear-gradient(to right, transparent calc(33.333% - 1px), rgba(23,38,60,.13) calc(33.333% - 1px), rgba(23,38,60,.13) 33.333%, transparent 33.333%),
+        linear-gradient(to right, transparent calc(66.666% - 1px), rgba(23,38,60,.13) calc(66.666% - 1px), rgba(23,38,60,.13) 66.666%, transparent 66.666%);
+    }
+    .row:has(.lab.expanded) .track { min-height: 120px; }
+    .bar {
+      position: absolute; top: 50%; transform: translateY(-50%);
+      height: 22px; min-width: 10px; border: 2px solid var(--ink); border-radius: 999px;
+      display: flex; align-items: center; justify-content: center;
+      padding: 0 6px; box-shadow: 1px 1px 0 rgba(23,38,60,.12); overflow: hidden;
+    }
+    .bar-text { font-size: 10px; font-weight: 800; white-space: nowrap; line-height: 1; }
+    .bar-done { background: #8fa89a; color: #fff; }
+    .bar-doing { background: #2388c8; color: #fff; }
+    .bar-main { background: #f14c35; color: #fff; }
+    .bar-phase { background: #f5d547; color: var(--ink); }
+    .bar-full { background: #2f9e5b; color: #fff; }
+    .bar-empty { border-style: dashed; background: repeating-linear-gradient(90deg, #fff 0 8px, #ddd 8px 16px); color: var(--muted); }
+    .today-overlay { position: absolute; z-index: 6; top: 48px; bottom: 0; left: 340px; right: 0; pointer-events: none; }
+    .today-line { position: absolute; top: 0; bottom: 0; width: 2px; background: #e23b2f; }
+    .today-line span {
+      position: absolute; top: 4px; left: 50%; transform: translateX(-50%);
+      border: 2px solid var(--ink); border-radius: 6px; background: #e23b2f; color: #fff;
+      padding: 1px 4px; font-size: 9px; font-weight: 900; white-space: nowrap;
+    }
+    .legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .legend span {
+      display: inline-flex; align-items: center; gap: 5px;
+      border: 2px solid var(--ink); border-radius: 999px; background: #fff;
+      padding: 3px 8px; font-size: 11px; font-weight: 800;
+    }
+    .legend i { width: 12px; height: 8px; border: 2px solid var(--ink); border-radius: 99px; }
+    .legend-done { background: #8fa89a; }
+    .legend-doing { background: #2388c8; }
+    .legend-main { background: #f14c35; }
+    .legend-phase { background: #f5d547; }
+    .legend-full { background: #2f9e5b; }
+    .toast {
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+      background: var(--forest); color: #fff; border: 2px solid var(--ink);
+      border-radius: 999px; padding: 8px 14px; font-size: 12px; font-weight: 800;
+      z-index: 300; opacity: 0; pointer-events: none; transition: opacity .25s;
+    }
+    .toast.show { opacity: 1; }
+    .gate, .dialog-backdrop {
+      position: fixed; inset: 0; background: rgba(23,38,60,.45); z-index: 400;
+      display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    .gate.open, .dialog-backdrop.open { display: flex; }
+    .dialog {
+      width: min(480px, 100%); border: 3px solid var(--ink); border-radius: 14px;
+      background: #fffdf5; padding: 18px; position: relative;
+      box-shadow: 8px 8px 0 rgba(23,38,60,.2);
+    }
+    .dialog-x {
+      position: absolute; top: 10px; right: 10px; width: 30px; height: 30px;
+      border: 2px solid var(--ink); border-radius: 8px; background: #fff; cursor: pointer; font-size: 16px;
+    }
+    .dialog h3 { margin: 0 28px 6px 0; font-size: 16px; }
+    .dialog p { margin: 0 0 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .dialog-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .dialog-grid label { display: grid; gap: 4px; color: var(--muted); font-size: 11px; font-weight: 800; }
+    .dialog-grid label.full { grid-column: 1 / -1; }
+    .dialog-grid input, .dialog-grid select {
+      width: 100%; border: 2px solid var(--ink); border-radius: 8px;
+      background: #fff; padding: 7px; font: 700 13px inherit;
+    }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+    @media (max-width: 640px) {
+      .head, .row { grid-template-columns: 230px 1fr; }
+      .today-overlay { left: 230px; }
+      .board { min-width: 720px; }
+      .dialog-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page-zoom">
+    <main class="wrap">
+      <header class="hero">
+        <div class="brand">
+          <div class="mark">1v1</div>
+          <div>
+            <h1>师徒沟通甘特图</h1>
+            <p class="subtitle">GitHub 托管 · Supabase 多人同步 · 免登录查看</p>
+          </div>
+        </div>
+        <div class="toolbar">
+          <span class="chip" id="syncChip">未连接</span>
+          <span class="chip" id="modeChip">只读</span>
+          <div class="zoom-group">
+            <button type="button" class="btn" id="zoomOut">−</button>
+            <span class="zoom-val" id="zoomVal">100%</span>
+            <button type="button" class="btn" id="zoomIn">+</button>
+            <button type="button" class="btn" id="zoomReset">重置</button>
+          </div>
+          <button type="button" class="btn" id="bigEyeBtn">👁 大图</button>
+          <button type="button" class="btn" id="unlockBtn">解锁编辑</button>
+        </div>
+      </header>
+
+      <section class="panel">
+        <h2>任务甘特图</h2>
+        <p class="note" id="helpNote">加载中…</p>
+        <div class="scroller"><div class="board" id="board"></div></div>
+        <div class="legend">
+          <span><i class="legend-done"></i>已完成</span>
+          <span><i class="legend-doing"></i>进行中</span>
+          <span><i class="legend-phase"></i>待推进</span>
+          <span><i class="legend-main"></i>待决策/等待支持</span>
+          <span><i class="legend-full"></i>待确认</span>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="dialog-backdrop" id="dialogBackdrop">
+    <div class="dialog" role="dialog">
+      <button type="button" class="dialog-x" id="dialogCancelX">×</button>
+      <h3 id="dialogTitle"></h3>
+      <p>点「保存」写入共享数据库；「取消」不改动。</p>
+      <div class="dialog-grid">
+        <label>开始日期<input type="date" id="dlgStart" /></label>
+        <label>截止日期<input type="date" id="dlgEnd" /></label>
+        <label class="full">进度状态<select id="dlgStatus"></select></label>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn secondary" id="dialogCancel">取消</button>
+        <button type="button" class="btn primary" id="dialogSave">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="gate" id="pinGate">
+    <div class="dialog">
+      <h3>解锁编辑</h3>
+      <p>输入编辑口令后可修改日期与建议。查看无需口令。</p>
+      <div class="dialog-grid">
+        <label class="full">口令<input type="password" id="pinInput" placeholder="编辑口令" /></label>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn secondary" id="pinCancel">取消</button>
+        <button type="button" class="btn primary" id="pinOk">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const STATUSES = ["已完成", "进行中", "待决策", "等待支持", "待推进", "待确认"];
+    const STATUS_ORDER = { 已完成: 0, 进行中: 1, 待决策: 2, 等待支持: 3, 待推进: 4, 待确认: 5 };
+    const RANGE_START = new Date("2026-08-01T00:00:00");
+    const RANGE_END = new Date("2026-11-01T00:00:00");
+    const BIG_EYE_SCALE = 1.35;
+    const ZOOM_KEY = "x6843-gantt-zoom";
+    const UNLOCK_KEY = "x6843-gantt-unlocked";
+
+    const cfg = window.GANTT_CONFIG || {};
+    let sb = null;
+    let tasks = [];
+    let suggestions = {};
+    let canEdit = false;
+    let zoom = loadZoom();
+    let bigEye = false;
+    let activeId = null;
+    let draft = null;
+    let expandedSuggest = null;
+    let suggestTimers = {};
+
+    const board = document.getElementById("board");
+    const backdrop = document.getElementById("dialogBackdrop");
+    const toastEl = document.getElementById("toast");
+    const dlgStatus = document.getElementById("dlgStatus");
+    STATUSES.forEach((s) => {
+      const o = document.createElement("option");
+      o.value = s; o.textContent = s; dlgStatus.appendChild(o);
+    });
+
+    function toast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add("show");
+      setTimeout(() => toastEl.classList.remove("show"), 2200);
+    }
+
+    function loadZoom() {
+      const v = parseFloat(localStorage.getItem(ZOOM_KEY) || "1");
+      return Number.isFinite(v) ? Math.min(1.6, Math.max(0.8, v)) : 1;
+    }
+    function applyZoom() {
+      document.documentElement.style.setProperty("--zoom", String(zoom));
+      document.getElementById("zoomVal").textContent = `${Math.round(zoom * 100)}%`;
+      localStorage.setItem(ZOOM_KEY, String(zoom));
+    }
+    function applyBigEye() {
+      document.documentElement.style.setProperty("--big-eye", bigEye ? String(BIG_EYE_SCALE) : "1");
+      document.getElementById("bigEyeBtn").classList.toggle("active", bigEye);
+      document.getElementById("bigEyeBtn").textContent = bigEye ? "👁 退出大图" : "👁 大图";
+    }
+
+    function setModeUi() {
+      const mode = document.getElementById("modeChip");
+      const unlock = document.getElementById("unlockBtn");
+      const pinNeeded = Boolean(cfg.editPin);
+      if (!sb) {
+        mode.textContent = "未配置";
+        mode.className = "chip warn";
+        unlock.hidden = true;
+        return;
+      }
+      if (!pinNeeded || canEdit) {
+        canEdit = true;
+        mode.textContent = "可编辑";
+        mode.className = "chip ok";
+        unlock.hidden = true;
+      } else {
+        mode.textContent = "只读（可解锁）";
+        mode.className = "chip";
+        unlock.hidden = false;
+      }
+      document.getElementById("helpNote").textContent = canEdit
+        ? "点任务旁「设置」改日期进度；点建议摘要展开编辑。其他人刷新/实时同步可见。Ctrl++/−/0 缩放；Esc 退出大图。"
+        : "当前只读。点右上角「解锁编辑」后可改。查看无需登录。";
+    }
+
+    function kindFor(status) {
+      if (status === "已完成") return "done";
+      if (status === "进行中") return "doing";
+      if (status === "待决策" || status === "等待支持") return "main";
+      if (status === "待确认") return "full";
+      return "phase";
+    }
+    function parseDate(s) { return new Date(`${s}T00:00:00`); }
+    function fmt(s) {
+      if (!s) return "";
+      const d = parseDate(s);
+      return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
+    }
+    function pct(date) {
+      return Math.max(0, Math.min(100, ((date.getTime() - RANGE_START.getTime()) / (RANGE_END.getTime() - RANGE_START.getTime())) * 100));
+    }
+    function hint(task) {
+      if (task.status === "已完成") return "已完成";
+      if (!task.start || !task.end) return "待设置日期";
+      const today = new Date(); today.setHours(0,0,0,0);
+      const days = Math.round((parseDate(task.end).getTime() - today.getTime()) / 86400000);
+      if (days < 0) return `已逾期 ${Math.abs(days)} 天`;
+      if (days === 0) return "今天截止";
+      return `剩余 ${days} 天`;
+    }
+    function hintClass(task) {
+      if (task.status === "已完成") return "ok";
+      if (task.status === "待决策" || task.status === "等待支持") return "main";
+      return "pending";
+    }
+    function tagClass(status) {
+      if (status === "已完成") return "tag-done";
+      if (status === "进行中") return "tag-doing";
+      if (status === "待决策" || status === "等待支持") return "tag-main";
+      if (status === "待确认") return "tag-confirm";
+      return "tag-pending";
+    }
+    function sortedTasks() {
+      return [...tasks].sort((a, b) => (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) || (a.sortOrder - b.sortOrder));
+    }
+
+    function mapTask(row) {
+      return {
+        id: row.id,
+        name: row.name,
+        start: row.start_date || "",
+        end: row.end_date || "",
+        deliver: row.deliver || "",
+        status: row.status,
+        sortOrder: row.sort_order ?? 0,
+      };
+    }
+
+    async function loadAll() {
+      const chip = document.getElementById("syncChip");
+      if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) {
+        chip.textContent = "请配置 config.js";
+        chip.className = "chip warn";
+        document.getElementById("helpNote").textContent =
+          "请先复制 config.example.js 为 config.js，填入 Supabase Project URL 和 anon key。";
+        return;
+      }
+      sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+      chip.textContent = "同步中…";
+      const { data: taskRows, error: e1 } = await sb.from("gantt_tasks").select("*").order("sort_order");
+      if (e1) {
+        chip.textContent = "连接失败";
+        chip.className = "chip warn";
+        toast(e1.message);
+        return;
+      }
+      const { data: sugRows, error: e2 } = await sb.from("gantt_suggestions").select("*");
+      if (e2) {
+        chip.textContent = "连接失败";
+        chip.className = "chip warn";
+        toast(e2.message);
+        return;
+      }
+      tasks = (taskRows || []).map(mapTask);
+      suggestions = {};
+      (sugRows || []).forEach((r) => { if (r.content) suggestions[r.task_id] = r.content; });
+      chip.textContent = "已同步";
+      chip.className = "chip ok";
+      if (!cfg.editPin || localStorage.getItem(UNLOCK_KEY) === "1") canEdit = true;
+      setModeUi();
+      render();
+      subscribeRealtime();
+    }
+
+    function subscribeRealtime() {
+      sb.channel("gantt-live")
+        .on("postgres_changes", { event: "*", schema: "public", table: "gantt_tasks" }, async () => {
+          const { data } = await sb.from("gantt_tasks").select("*").order("sort_order");
+          if (data) { tasks = data.map(mapTask); render(); }
+        })
+        .on("postgres_changes", { event: "*", schema: "public", table: "gantt_suggestions" }, async () => {
+          const { data } = await sb.from("gantt_suggestions").select("*");
+          suggestions = {};
+          (data || []).forEach((r) => { if (r.content) suggestions[r.task_id] = r.content; });
+          render();
+        })
+        .subscribe();
+    }
+
+    function render() {
+      const today = new Date();
+      const todayIn = today >= RANGE_START && today <= RANGE_END;
+      const todayPos = pct(new Date(today.getFullYear(), today.getMonth(), today.getDate()));
+      const rows = sortedTasks().map((task) => {
+        const has = Boolean(task.start && task.end);
+        const left = has ? pct(parseDate(task.start)) : 2;
+        const width = has ? Math.max(pct(parseDate(task.end)) - left + 0.8, 1.5) : 18;
+        const k = kindFor(task.status);
+        const sug = suggestions[task.id] || "";
+        const expanded = expandedSuggest === task.id;
+        return `
+          <div class="row">
+            <div class="lab ${expanded ? "expanded" : ""}">
+              <div class="top-line">
+                <div class="meta">
+                  <strong>${escapeHtml(task.name)}</strong>
+                  <div class="line2">
+                    <small>${escapeHtml(task.deliver.split(" · ")[0])}</small>
+                    <span class="hint ${hintClass(task)}">${hint(task)}</span>
+                    <i class="tag ${tagClass(task.status)}">${task.status}</i>
+                  </div>
+                </div>
+                <button type="button" class="edit-hint" data-open="${task.id}" ${canEdit ? "" : "disabled"}>设置</button>
+              </div>
+              <div class="suggest-row">
+                <button type="button" class="suggest-preview ${sug ? "has" : ""}" data-expand="${task.id}" title="点击展开建议">
+                  ${sug ? escapeHtml(sug) : "填写该任务建议…"}
+                </button>
+                <div class="suggest-box">
+                  <textarea class="suggest-input" data-suggest="${task.id}" placeholder="填写该任务建议…" ${canEdit ? "" : "readonly"}>${escapeHtml(sug)}</textarea>
+                </div>
+              </div>
+            </div>
+            <div class="track">
+              <div class="bar ${has ? `bar-${k}` : "bar-empty"}" style="left:${left}%;width:${width}%">
+                <span class="bar-text">${has ? `${fmt(task.start)}–${fmt(task.end)}` : "待设置"}</span>
+              </div>
+            </div>
+          </div>`;
+      }).join("");
+
+      board.innerHTML = `
+        ${todayIn ? `<div class="today-overlay"><div class="today-line" style="left:${todayPos}%"><span>今天</span></div></div>` : ""}
+        <div class="head">
+          <div>任务 / 状态 / 建议（点击摘要展开）</div>
+          <div class="timeline"><div class="year">2026</div><div class="months"><span>8月</span><span>9月</span><span>10月</span></div></div>
+        </div>
+        ${rows}`;
+
+      board.querySelectorAll("[data-open]").forEach((btn) => {
+        btn.addEventListener("click", () => { if (canEdit) openDialog(btn.dataset.open); });
+      });
+      board.querySelectorAll("[data-expand]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          expandedSuggest = expandedSuggest === btn.dataset.expand ? null : btn.dataset.expand;
+          render();
+        });
+      });
+      board.querySelectorAll("[data-suggest]").forEach((ta) => {
+        ta.addEventListener("input", () => queueSuggestSave(ta.dataset.suggest, ta.value));
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function queueSuggestSave(id, value) {
+      if (!canEdit || !sb) return;
+      clearTimeout(suggestTimers[id]);
+      suggestTimers[id] = setTimeout(async () => {
+        const content = value.trim();
+        if (content) suggestions[id] = value; else delete suggestions[id];
+        const { error } = await sb.from("gantt_suggestions").upsert({ task_id: id, content: content ? value : "" });
+        if (error) toast("建议保存失败：" + error.message);
+      }, 450);
+    }
+
+    function openDialog(id) {
+      const task = tasks.find((t) => t.id === id);
+      if (!task) return;
+      activeId = id;
+      draft = { ...task };
+      document.getElementById("dialogTitle").textContent = task.name;
+      document.getElementById("dlgStart").value = draft.start || "";
+      document.getElementById("dlgEnd").value = draft.end || "";
+      dlgStatus.value = draft.status;
+      backdrop.classList.add("open");
+    }
+    function closeDialog() {
+      backdrop.classList.remove("open");
+      activeId = null;
+      draft = null;
+    }
+    async function saveDialog() {
+      if (!draft || !activeId || !sb) return;
+      const start = document.getElementById("dlgStart").value;
+      const end = document.getElementById("dlgEnd").value;
+      const status = dlgStatus.value;
+      if (end && start && end < start) { toast("截止日期不能早于开始日期"); return; }
+      const { error } = await sb.from("gantt_tasks").update({
+        start_date: start || "",
+        end_date: end || "",
+        status,
+      }).eq("id", activeId);
+      if (error) { toast("保存失败：" + error.message); return; }
+      const idx = tasks.findIndex((t) => t.id === activeId);
+      if (idx >= 0) tasks[idx] = { ...tasks[idx], start, end, status };
+      toast("已保存并同步");
+      closeDialog();
+      render();
+    }
+
+    document.getElementById("dialogCancel").onclick = closeDialog;
+    document.getElementById("dialogCancelX").onclick = closeDialog;
+    document.getElementById("dialogSave").onclick = saveDialog;
+    backdrop.onclick = (e) => { if (e.target === backdrop) closeDialog(); };
+
+    document.getElementById("unlockBtn").onclick = () => document.getElementById("pinGate").classList.add("open");
+    document.getElementById("pinCancel").onclick = () => document.getElementById("pinGate").classList.remove("open");
+    document.getElementById("pinOk").onclick = () => {
+      if (document.getElementById("pinInput").value === cfg.editPin) {
+        canEdit = true;
+        localStorage.setItem(UNLOCK_KEY, "1");
+        document.getElementById("pinGate").classList.remove("open");
+        setModeUi();
+        render();
+        toast("已解锁编辑");
+      } else toast("口令错误");
+    };
+
+    document.getElementById("zoomIn").onclick = () => { zoom = Math.min(1.6, +(zoom + 0.1).toFixed(2)); applyZoom(); };
+    document.getElementById("zoomOut").onclick = () => { zoom = Math.max(0.8, +(zoom - 0.1).toFixed(2)); applyZoom(); };
+    document.getElementById("zoomReset").onclick = () => { zoom = 1; applyZoom(); };
+    document.getElementById("bigEyeBtn").onclick = () => { bigEye = !bigEye; applyBigEye(); };
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (backdrop.classList.contains("open")) { closeDialog(); return; }
+        if (document.getElementById("pinGate").classList.contains("open")) {
+          document.getElementById("pinGate").classList.remove("open"); return;
+        }
+        if (bigEye) { bigEye = false; applyBigEye(); }
+        return;
+      }
+      const t = document.activeElement;
+      if (t && ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
+      if (!(e.ctrlKey || e.metaKey)) return;
+      if (e.key === "=" || e.key === "+") { e.preventDefault(); zoom = Math.min(1.6, +(zoom + 0.1).toFixed(2)); applyZoom(); }
+      else if (e.key === "-") { e.preventDefault(); zoom = Math.max(0.8, +(zoom - 0.1).toFixed(2)); applyZoom(); }
+      else if (e.key === "0") { e.preventDefault(); zoom = 1; applyZoom(); }
+    });
+
+    applyZoom();
+    applyBigEye();
+    setModeUi();
+    loadAll();
+  </script>
+</body>
+</html>
